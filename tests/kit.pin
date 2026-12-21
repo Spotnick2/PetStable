@@ -1,5 +1,5 @@
 # WowTestKit for these tests: the commit, and the client build to test against.
-# PetStable records no measured build (no MEASURED_ON_BUILD): build is the kit's newest data.
-sha=38c8a6c58a8caaf3b4cee41424e6e43502102a45
+# PetStable records no measured build: build moves at an Interface bump, or when a test needs newer data.
+sha=d6b3190a6015b30bb140ab5692778726598fa993
 build=70959
 api=2

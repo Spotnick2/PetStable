@@ -78,3 +78,6 @@ local localized,choices=G.Build(data)
 assert(choices[1].displayLabel:find('Famille ',1,true))
 for _,e in ipairs(localized) do if e.key=='creature-3035' then assert(e.family=='Famille 2') end end
 io.write('PASS: full reference import, source-only records, conflicts, exact variants, filters, localization and proof separation\n')
+-- The kit only for the result line its runner reads: loaded last, so the code above ran without its mock.
+dofile("tests/kit.lua")
+done("test_reference")

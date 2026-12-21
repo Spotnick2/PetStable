@@ -37,3 +37,6 @@ local copy={version=data.version,records=data.records,evidence=data.evidence,fac
 local _,bare=G.Build(copy)
 for _,family in ipairs(bare) do assert(family.diet==nil) end
 io.write("PASS: client family table: mask decoding, 19 families, agreement with the diet listing and graceful absence\n")
+-- The kit only for the result line its runner reads: loaded last, so the code above ran without its mock.
+dofile("tests/kit.lua")
+done("test_families")

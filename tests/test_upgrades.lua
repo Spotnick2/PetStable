@@ -92,3 +92,6 @@ assert(not U.Visible(shadow,40) and not U.Visible(shadow,49) and U.Visible(shado
 local level45={present=true,abilitiesRead=true,level=45,familyKey="family-wolf",locale="enUS",abilities={}}
 assert(U.RankStatus(shadow,3,level45)=="level" and U.RankStatus(shadow,3,{familyKey="family-wolf",level=50})=="ready")
 io.write("PASS: ability projection, rank order, family filters and teacher resolution, icons, rank spell IDs and active-pet markers\n")
+-- The kit only for the result line its runner reads: loaded last, so the code above ran without its mock.
+dofile("tests/kit.lua")
+done("test_upgrades")

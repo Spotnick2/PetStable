@@ -12,7 +12,10 @@ foreach ($name in @('Util.lua','Core.lua','Catalog.lua','CatalogData.lua','Catal
 if (-not (Test-Path -LiteralPath $AddOnsPath)) { throw 'AddOns directory does not exist.' }
 $dest = Join-Path $AddOnsPath 'PetStable'
 New-Item -ItemType Directory -Path (Join-Path $dest 'Libs') -Force | Out-Null
-Copy-Item -LiteralPath $lib -Destination (Join-Path $dest 'Libs') -Recurse -Force
+# Replaced, not merged: another LibGlass version's files must not stay beside this one's (#77).
+$libDest = Join-Path $dest 'Libs\LibGlass-1.0'
+if (Test-Path -LiteralPath $libDest) { Remove-Item -LiteralPath $libDest -Recurse -Force }
+Copy-Item -LiteralPath $lib -Destination $libDest -Recurse
 foreach ($name in @('Util.lua','Core.lua','Catalog.lua','CatalogData.lua','CatalogReference.lua','CatalogTeachers.lua','CatalogFamilies.lua','CatalogSpells.lua','Sightings.lua','PetState.lua','GuideData.lua','GuideModels.lua','GuideAppearances.lua','GuideUI.lua','UpgradesData.lua','UpgradesUI.lua','PetsUI.lua','Toast.lua','TargetButton.lua','TeacherAlert.lua','UI.lua')) {
     Copy-Item -LiteralPath (Join-Path $root $name) -Destination (Join-Path $dest $name) -Force
 }

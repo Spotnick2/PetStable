@@ -122,8 +122,9 @@ local Forever API dump describes declarations, not catalog truth.
 
 ## Validation and remaining work
 
-Run `lua5.1 tests/test_catalog.lua` (or the installed Lua 5.1 executable), then
-`pwsh -NoProfile -File tests/run.ps1`. Catalog tests need no host or client. The
+Run `pwsh -NoProfile -File tests/run.ps1`. Once it has fetched WowTestKit,
+`lua5.1 tests/test_catalog.lua` (or the installed Lua 5.1 executable) runs alone.
+Catalog tests need no host or client. The
 full runner includes addon/probe regressions and a temporary deployment that
 loads the catalog from its deployed TOC and checks exact copies. CI runs catalog
 validation unconditionally and retains the optional private-host probe skip.

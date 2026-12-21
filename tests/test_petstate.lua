@@ -245,3 +245,6 @@ realm = "Realm"
 class = "HUNTER"; ns.db.pets = "bad"; PS.Initialize()
 assert(type(ns.db.pets) == "table" and ns.db.pets.version == 1)
 io.write("PASS: pet state scans, freshness, missing APIs, secrets, hunters only, subscriptions and saved data\n")
+-- The kit only for the result line its runner reads: loaded last, so the code above ran without its mock.
+dofile("tests/kit.lua")
+done("test_petstate")

@@ -9,36 +9,59 @@ try {
     New-Item -ItemType Directory -Path $hostTools,$addons -Force | Out-Null
     $env:FOREVERPROBE = Split-Path -Parent $hostTools
     $fakeDeploy = Join-Path $hostTools 'deploy.ps1'
-    Set-Content -LiteralPath $fakeDeploy -Value 'param($AddOnsPath, $Lua); exit 7'
+    $received = Join-Path $testRoot 'received.json'
+    $module = Join-Path $repoRoot 'Tools\PetStableProbe'
+    # Each fake host records what it was given, then exits: ForeverProbe's own deploy.ps1 does the
+    # copying (#75), so what the script must get right is the call and what it does with a failure.
+    $record = "@{ AddOnsPath = `$AddOnsPath; Lua = `$Lua; Module = `$Module } | ConvertTo-Json | Set-Content -LiteralPath '$received'"
     $deploy = Join-Path $repoRoot 'Tools\deploy.ps1'
-    $target = Join-Path $addons 'PetStableProbe'
+    Set-Content -LiteralPath $fakeDeploy -Value "param(`$AddOnsPath, `$Lua, `$Module)`n$record`nexit 0"
     & pwsh -NoProfile -File $deploy -AddOnsPath $addons -Lua $Lua *> $null
-    if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $target)) { throw 'Deployment must require -Probe.' }
-    New-Item -ItemType Directory -Path $target | Out-Null
-    $installed = Join-Path $target 'PetStableProbe.lua'
-    Set-Content -LiteralPath $installed -Value 'previous installation'
+    if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $received)) { throw 'Deployment must require -Probe.' }
+    & pwsh -NoProfile -File $deploy -Probe -AddOnsPath $addons -Lua $Lua *> $null
+    if ($LASTEXITCODE -ne 0) { throw 'Successful host deployment must succeed.' }
+    if (-not (Test-Path -LiteralPath $received)) { throw 'Host did not run.' }
+    $given = Get-Content -Raw -LiteralPath $received | ConvertFrom-Json
+    if ($given.Module -ne $module) { throw "The host must be given the module, not '$($given.Module)'." }
+    if ($given.AddOnsPath -ne $addons) { throw "The host must be given -AddOnsPath, not '$($given.AddOnsPath)'." }
+    if ($given.Lua -ne $Lua) { throw "The host must be given -Lua, not '$($given.Lua)'." }
+    Remove-Item -LiteralPath $received
+    Set-Content -LiteralPath $fakeDeploy -Value "param(`$AddOnsPath, `$Lua, `$Module)`n$record`nexit 7"
     & pwsh -NoProfile -File $deploy -Probe -AddOnsPath $addons -Lua $Lua *> $null
     if ($LASTEXITCODE -eq 0) { throw 'Failed host deployment must fail the operation.' }
-    if ((Get-Content -Raw -LiteralPath $installed).Trim() -ne 'previous installation') { throw 'Failed host deployment modified the module.' }
-    Set-Content -LiteralPath $fakeDeploy -Value @'
-param($AddOnsPath, $Lua)
-$installed = Join-Path $AddOnsPath 'PetStableProbe\PetStableProbe.lua'
-if ((Get-Content -Raw -LiteralPath $installed).Trim() -ne 'previous installation') { exit 9 }
-Set-Content -LiteralPath (Join-Path $AddOnsPath 'host-deployed') -Value 'ok'
-exit 0
-'@
-    & pwsh -NoProfile -File $deploy -Probe -AddOnsPath $addons -Lua $Lua
-    if ($LASTEXITCODE -ne 0) { throw 'Successful host deployment must allow module deployment.' }
-    if (-not (Test-Path -LiteralPath (Join-Path $addons 'host-deployed'))) { throw 'Host did not run.' }
-    foreach ($name in @('PetStableProbe.lua', 'Training.lua', 'Models.lua', 'Discovery.lua', 'PetStableProbe.toc')) {
-        $expected = Get-FileHash -LiteralPath (Join-Path $repoRoot "Tools\PetStableProbe\$name")
-        $actual = Get-FileHash -LiteralPath (Join-Path $target $name)
-        if ($expected.Hash -ne $actual.Hash) { throw "Deployed file differs: $name" }
+    if (-not (Test-Path -LiteralPath $received)) { throw 'The failing host did not run.' }
+    Remove-Item -LiteralPath $received
+    # A host from before ForeverProbe#47: given -Module anyway, it would deploy only itself and exit 0.
+    Set-Content -LiteralPath $fakeDeploy -Value "param(`$AddOnsPath, `$Lua)`n$record`nexit 0"
+    & pwsh -NoProfile -File $deploy -Probe -AddOnsPath $addons -Lua $Lua *> $null
+    if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $received)) { throw 'A host without -Module must be refused before it runs.' }
+    Write-Host 'PASS: probe deployment opt-in, the call to the host, host failure, and a host without -Module'
+    # The real host, when its checkout is there: the module arrives whole, its TOC stamped.
+    $realHost = if ($previousHost) { $previousHost } else { Join-Path (Split-Path -Parent $repoRoot) 'ForeverProbe' }
+    if (Test-Path -LiteralPath (Join-Path $realHost 'Tools\deploy.ps1')) {
+        $env:FOREVERPROBE = $realHost
+        & pwsh -NoProfile -File $deploy -Probe -AddOnsPath $addons -Lua $Lua
+        if ($LASTEXITCODE -ne 0) { throw 'ForeverProbe refused PetStableProbe.' }
+        $target = Join-Path $addons 'PetStableProbe'
+        $scripts = @(Get-ChildItem -LiteralPath $module -Filter '*.lua' -File)
+        if (-not $scripts.Count) { throw 'PetStableProbe has no Lua files.' }
+        foreach ($file in $scripts) {
+            $copy = Join-Path $target $file.Name
+            if (-not (Test-Path -LiteralPath $copy)) { throw "Not deployed (missing from its TOC?): $($file.Name)" }
+            if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) { throw "Deployed file differs: $($file.Name)" }
+        }
+        if ((Get-Content -LiteralPath (Join-Path $target 'PetStableProbe.toc') -Raw) -notmatch '(?m)^## X-FP-Commit: \S') { throw 'The deployed TOC must have ## X-FP-Commit.' }
+        if (-not (Test-Path -LiteralPath (Join-Path $addons 'ForeverProbe\ForeverProbe.toc'))) { throw 'The host must be deployed with the module.' }
+        Write-Host 'PASS: the real ForeverProbe deploys itself and the whole module'
+    } else {
+        Write-Host "SKIPPED: the real probe deployment (no ForeverProbe checkout at $realHost)" -ForegroundColor Yellow
     }
-    Write-Host 'PASS: deployment opt-in, host failure isolation, host-first ordering, and exact copies'
+    $player = Join-Path $addons 'PetStable'
+    $stale = Join-Path $player 'Libs\LibGlass-1.0\Media\of_another_version.tga'
+    New-Item -ItemType File -Path $stale -Force | Out-Null
     & pwsh -NoProfile -File (Join-Path $repoRoot 'Tools\deploy-addon.ps1') -AddOnsPath $addons -Lua $Lua
     if ($LASTEXITCODE -ne 0) { throw 'Player addon deployment failed.' }
-    $player = Join-Path $addons 'PetStable'
+    if (Test-Path -LiteralPath $stale) { throw 'Another LibGlass version''s file must not stay in the deployed library.' }
     foreach ($name in @('Util.lua','Core.lua','Catalog.lua','CatalogData.lua','CatalogReference.lua','CatalogTeachers.lua','CatalogFamilies.lua','CatalogSpells.lua','Sightings.lua','PetState.lua','GuideData.lua','GuideModels.lua','GuideAppearances.lua','GuideUI.lua','UpgradesData.lua','UpgradesUI.lua','PetsUI.lua','Toast.lua','TargetButton.lua','TeacherAlert.lua','UI.lua','Libs\LibGlass-1.0\LibGlass.lua','Libs\LibGlass-1.0\Media\rim_thin.tga')) {
         if ((Get-FileHash -LiteralPath (Join-Path $repoRoot $name)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $player $name)).Hash) {
             throw "Player deployment differs: $name"
