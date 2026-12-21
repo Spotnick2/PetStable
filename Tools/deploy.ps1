@@ -1,3 +1,16 @@
+<#
+    deploy.ps1 - Deploy the developer probe, PetStableProbe, into the Forever AddOns folder.
+    (The addon has its own Tools\deploy-addon.ps1.)
+
+    PetStableProbe is a ForeverProbe module, so ForeverProbe's own deploy.ps1 -Module does it
+    (#75), from its checkout ($env:FOREVERPROBE, else ..\ForeverProbe): the host, then the module,
+    after checking it (its TOC's files, luac -p, the ForeverProbe dependency). A refused module
+    copies nothing, the host included. The module's globals are linted (warnings only), its copied
+    TOC gets ## X-FP-Commit, and files its TOC no longer lists are removed there.
+
+        pwsh Tools/deploy.ps1 -Probe
+        pwsh Tools/deploy.ps1 -Probe -AddOnsPath 'D:\WoW\Interface\AddOns'
+#>
 param(
     [switch]$Probe,
     [string]$AddOnsPath = 'C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns',
@@ -5,29 +18,20 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
-if (-not $Probe) { throw 'Only developer probe deployment exists yet. Use -Probe explicitly.' }
+if (-not $Probe) { throw 'This deploys only the developer probe: use -Probe explicitly (the addon is Tools/deploy-addon.ps1).' }
 if (-not (Test-Path -LiteralPath $AddOnsPath -PathType Container)) { throw "AddOns directory not found: $AddOnsPath" }
 $hostRoot = if ($env:FOREVERPROBE) { $env:FOREVERPROBE } else { Join-Path (Split-Path -Parent $repoRoot) 'ForeverProbe' }
 $hostDeploy = Join-Path $hostRoot 'Tools\deploy.ps1'
 if (-not (Test-Path -LiteralPath $hostDeploy -PathType Leaf)) { throw "ForeverProbe checkout not found at $hostRoot" }
-$source = Join-Path $repoRoot 'Tools\PetStableProbe'
-$toc = Join-Path $source 'PetStableProbe.toc'
-$scripts = @(Get-Content -LiteralPath $toc | Where-Object { $_ -match '\.lua$' -and $_ -notmatch '^#' } | ForEach-Object { $_.Trim() })
-if (-not $scripts.Count) { throw 'Probe TOC lists no Lua files.' }
+# A checkout from before ForeverProbe#47 has no -Module: a script without that parameter can take
+# the argument as a stray one, deploy only the host and exit 0.
+if (-not (Get-Command -Name $hostDeploy).Parameters.ContainsKey('Module')) {
+    throw "ForeverProbe at $hostRoot has no deploy.ps1 -Module (ForeverProbe#47): update that checkout."
+}
+# Without luac.exe, ForeverProbe skips the syntax check and deploys anyway. This repo requires it.
 $luac = Join-Path (Split-Path -Parent $Lua) 'luac.exe'
-foreach ($script in $scripts) {
-    $file = Join-Path $source $script
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing probe file: $file" }
-    & $luac -p $file
-    if ($LASTEXITCODE -ne 0) { throw "Syntax check failed: $file" }
-}
-# The host must deploy successfully before touching the module's destination.
-& pwsh -NoProfile -File $hostDeploy -AddOnsPath $AddOnsPath -Lua $Lua
-if ($LASTEXITCODE -ne 0) { throw 'ForeverProbe deploy failed; PetStableProbe was not touched.' }
-$destination = Join-Path (Resolve-Path -LiteralPath $AddOnsPath).ProviderPath 'PetStableProbe'
-New-Item -ItemType Directory -Path $destination -Force | Out-Null
-foreach ($file in (@('PetStableProbe.toc') + $scripts)) {
-    Copy-Item -LiteralPath (Join-Path $source $file) -Destination (Join-Path $destination $file) -Force
-}
-Write-Host "Deployed PetStableProbe to $destination. In game: /reload, then /fp steps ps discover for creature observations."
+if (-not (Test-Path -LiteralPath $luac -PathType Leaf)) { throw "luac.exe not found at ${luac}: the probe's syntax can't be checked, so nothing was deployed." }
+& pwsh -NoProfile -File $hostDeploy -AddOnsPath $AddOnsPath -Lua $Lua -Module (Join-Path $repoRoot 'Tools\PetStableProbe')
+if ($LASTEXITCODE -ne 0) { throw "ForeverProbe's deploy refused or failed (above); PetStableProbe was not deployed." }
+Write-Host 'In game: /reload, then /fp steps ps discover for creature observations.'
 Write-Host 'If a procedure is already running, use /fp steps show to resume it instead of starting another.'

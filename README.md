@@ -95,14 +95,29 @@ Window material by [LibGlass](https://github.com/Spotnick2/LibGlass) (MIT), whic
 ## Development
 
 ```powershell
-pwsh Tools/embed-libglass.ps1   # copy the pinned LibGlass r12 into Libs/
+pwsh Tools/embed-libglass.ps1   # copy LibGlass into Libs/, at its .pkgmeta pin (r12)
 pwsh Tools/deploy-addon.ps1     # copy the addon to the game's AddOns folder
 ```
 
-Then `/reload` and `/petstable`. The embed script reads pinned LibGlass r12
-(`34a2dd5f648861a212c588d6f87e3845f3a4169f`) from `../LibGlass` without modifying that checkout, and
-uses the release's own deployment script. Override the source with `-LibGlass <path>`. `.pkgmeta` pins
-the same release for packaging; the embedded copy is gitignored. A source checkout without the
+Then `/reload` and `/petstable`. The embed script takes LibGlass at its `.pkgmeta` pin, what the
+release ships, from a clean cached copy (the workspace's shared `References/Tools/Use-LibAt.ps1`,
+which prints the commit), and uses that version's own deployment script. If the pin can't be
+resolved, nothing is embedded. To try other library work:
+
+- `-SiblingLibs` embeds the `../LibGlass` checkout (or `LIBGLASS`) as it is, and `-LibGlass <path>`
+  any other one.
+- `LIBGLASS`, when set, wins over the pin, so `Use-LibAt.ps1` can embed and deploy a LibGlass pull
+  request (its `-Deploy` switch can't: it runs `Tools/deploy.ps1`, which here is the probe's):
+
+  ```powershell
+  Use-LibAt.ps1 -Repo . -Lib LibGlass -PR <n> -Run 'pwsh Tools/embed-libglass.ps1 && pwsh Tools/deploy-addon.ps1'
+  ```
+- `deploy-addon.ps1` and the tests use whatever was embedded last. Every deploy prints which LibGlass
+  that is, and warns when it isn't the pin `.pkgmeta` has now or when nothing recorded it
+  (`Libs/LibGlass-1.0.source.json`, written by the embed script, never deployed or packaged). Run the
+  embed script again with no argument, and `LIBGLASS` not set, to put the pin back.
+
+The embedded copy is gitignored. A source checkout without the
 library uses a flat readable frame, and deployment requires the embedded library. PetStable has no
 AltStable or ForeverProbe dependency, and its glass instance doesn't change another addon's material
 settings.

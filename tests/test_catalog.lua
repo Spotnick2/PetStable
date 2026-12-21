@@ -197,3 +197,6 @@ for _,change in ipairs({function(p) p.kind="observer" end,function(p) p.space="w
     Invalid(function(d) local p=Copy(point); change(p); Claim(d,"creature-251707","spawn",p) end,"invalid spawn")
 end
 io.write("PASS: bounded seed, provenance, identities, unknowns, links, conflicts, ranks, and coordinates\n")
+-- The kit only for the result line its runner reads: loaded last, so the code above ran without its mock.
+dofile("tests/kit.lua")
+done("test_catalog")

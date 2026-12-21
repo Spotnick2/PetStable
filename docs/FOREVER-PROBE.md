@@ -516,8 +516,11 @@ pwsh Tools/deploy.ps1 -Probe
 pwsh Tools/deploy.ps1 -Probe -AddOnsPath 'D:\WoW\Interface\AddOns'
 ```
 
-Deployment validates the module, deploys ForeverProbe first, and copies the
-probe only after the host succeeds. `FOREVERPROBE` overrides the sibling checkout.
+ForeverProbe's own `Tools/deploy.ps1 -Module` does the deployment. It checks the
+module (every file its TOC lists, `luac -p`, the ForeverProbe dependency), deploys the
+host, prints the module's lint (warnings only), then copies the module with its TOC
+stamped (`## X-FP-Commit`). A refused module copies nothing, the host included.
+`FOREVERPROBE` overrides the sibling checkout.
 Deployment without `-Probe` refuses to copy anything. No live deployment is done
 by the test runner. Both the host and module are developer-only; neither is a
 player addon dependency or release external. `.pkgmeta` excludes `Tools`.

@@ -1,6 +1,7 @@
 luac.out
 .test-output/
 Libs/LibGlass-1.0/
+Libs/LibGlass-1.0.source.json
 .playwright-mcp/
 __pycache__/
 .release/

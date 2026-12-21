@@ -76,3 +76,6 @@ assert(#C.GetFacts(data,"ability-arcane-resistance-rank-1","source")==1)
 local guide=ns.GuideData.Build(data)
 assert(#guide==808,"teacher claims add no creature entries")
 io.write("PASS: teacher abilities, ranks, tame sources, reference scope and links to catalog creatures\n")
+-- The kit only for the result line its runner reads: loaded last, so the code above ran without its mock.
+dofile("tests/kit.lua")
+done("test_teachers")

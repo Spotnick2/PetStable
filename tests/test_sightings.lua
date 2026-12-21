@@ -61,3 +61,6 @@ end
 ns.db.captureSightings=false; pendingLoad=false; unit.display=203; S.Capture('target'); assert(S.count==4)
 ns.db.captureSightings=true; S.count=10000; S.Capture('target'); assert(S.count==10000,'bounded journal')
 io.write('PASS: sightings identity, deduplication, delayed loads, stale targets, player control, persistence and limits\n')
+-- The kit only for the result line its runner reads: loaded last, so the code above ran without its mock.
+dofile("tests/kit.lua")
+done("test_sightings")

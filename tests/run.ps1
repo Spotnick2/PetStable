@@ -9,7 +9,8 @@
 
     test_addon and test_methods load the embedded LibGlass from Libs\LibGlass-1.0
     (Tools\embed-libglass.ps1 puts the .pkgmeta pin, r12, there), or from
-    $env:PETSTABLE_LIBGLASS. test_probe loads ..\ForeverProbe (or $env:FOREVERPROBE).
+    $env:PETSTABLE_LIBGLASS. test_probe loads ..\ForeverProbe (or $env:FOREVERPROBE), and
+    test_deploy.ps1 deploys the probe with a temporary copy of it, into a temporary folder.
 #>
 param([string]$Lua = 'C:\Program Files (x86)\Lua\5.1\lua.exe', [switch]$KitDev)
 $ErrorActionPreference = 'Stop'

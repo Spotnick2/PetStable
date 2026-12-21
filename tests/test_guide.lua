@@ -189,3 +189,6 @@ assert(not ranged.details:find("Spawn location: Unknown",1,true))
 Claim(range,cat.key,"spawn",{kind="spawn",space="ui-map",mapID=10,x=0.2,y=0.3},"cat-models","confirmed")
 assert(Entry(G.Build(range),cat.key).spawn,"identical position claims must not conflict by table identity")
 io.write("PASS: appearance identity, proof scopes, unresolved fallbacks, record filters and honest summaries\n")
+-- The kit only for the result line its runner reads: loaded last, so the code above ran without its mock.
+dofile("tests/kit.lua")
+done("test_guide")
