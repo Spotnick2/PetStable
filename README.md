@@ -112,8 +112,10 @@ resolved, nothing is embedded. To try other library work:
   ```powershell
   Use-LibAt.ps1 -Repo . -Lib LibGlass -PR <n> -Run 'pwsh Tools/embed-libglass.ps1 && pwsh Tools/deploy-addon.ps1'
   ```
-- `deploy-addon.ps1` and the tests use whatever was embedded last. Run the embed script again with no
-  argument, and `LIBGLASS` not set, to put the pin back.
+- `deploy-addon.ps1` and the tests use whatever was embedded last. Every deploy prints which LibGlass
+  that is, and warns when it isn't the pin `.pkgmeta` has now or when nothing recorded it
+  (`Libs/LibGlass-1.0.source.json`, written by the embed script, never deployed or packaged). Run the
+  embed script again with no argument, and `LIBGLASS` not set, to put the pin back.
 
 The embedded copy is gitignored. A source checkout without the
 library uses a flat readable frame, and deployment requires the embedded library. PetStable has no

@@ -1,3 +1,9 @@
+<#
+    deploy-addon.ps1 - Copy PetStable, with the LibGlass that embed-libglass.ps1 last put in
+    Libs\LibGlass-1.0, into the Forever AddOns folder. It says which LibGlass that is, and warns when
+    it isn't the pin .pkgmeta has now, or when there is no record of it (#77). It only warns, so a
+    library's pull request can be deployed on purpose.
+#>
 param([string]$AddOnsPath = 'C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns',
     [string]$Lua = 'C:\Program Files (x86)\Lua\5.1\lua.exe')
 $ErrorActionPreference = 'Stop'
@@ -10,6 +16,8 @@ foreach ($name in @('Util.lua','Core.lua','Catalog.lua','CatalogData.lua','Catal
     if ($LASTEXITCODE -ne 0) { throw "Invalid Lua: $name" }
 }
 if (-not (Test-Path -LiteralPath $AddOnsPath)) { throw 'AddOns directory does not exist.' }
+. (Join-Path $PSScriptRoot 'LibGlassSource.ps1')
+Write-LibGlassSource $root
 $dest = Join-Path $AddOnsPath 'PetStable'
 New-Item -ItemType Directory -Path (Join-Path $dest 'Libs') -Force | Out-Null
 # Replaced, not merged: another LibGlass version's files must not stay beside this one's (#77).

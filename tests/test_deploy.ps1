@@ -36,10 +36,14 @@ try {
     & pwsh -NoProfile -File $deploy -Probe -AddOnsPath $addons -Lua $Lua *> $null
     if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $received)) { throw 'A host without -Module must be refused before it runs.' }
     Write-Host 'PASS: probe deployment opt-in, the call to the host, host failure, and a host without -Module'
-    # The real host, when its checkout is there: the module arrives whole, its TOC stamped.
+    # The real host, when its checkout is there: the module arrives whole, its TOC stamped with this
+    # repo's commit. From a copy, since its deploy deletes luac.out in its own folder and a test
+    # writes nothing in another repo. Its lint is skipped there: it reads ..\References.
     $realHost = if ($previousHost) { $previousHost } else { Join-Path (Split-Path -Parent $repoRoot) 'ForeverProbe' }
     if (Test-Path -LiteralPath (Join-Path $realHost 'Tools\deploy.ps1')) {
-        $env:FOREVERPROBE = $realHost
+        $env:FOREVERPROBE = Join-Path $testRoot 'real-host'
+        New-Item -ItemType Directory -Path $env:FOREVERPROBE | Out-Null
+        Get-ChildItem -LiteralPath $realHost -Force | Where-Object { $_.Name -ne '.git' } | Copy-Item -Destination $env:FOREVERPROBE -Recurse
         & pwsh -NoProfile -File $deploy -Probe -AddOnsPath $addons -Lua $Lua
         if ($LASTEXITCODE -ne 0) { throw 'ForeverProbe refused PetStableProbe.' }
         $target = Join-Path $addons 'PetStableProbe'
@@ -50,7 +54,8 @@ try {
             if (-not (Test-Path -LiteralPath $copy)) { throw "Not deployed (missing from its TOC?): $($file.Name)" }
             if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $copy).Hash) { throw "Deployed file differs: $($file.Name)" }
         }
-        if ((Get-Content -LiteralPath (Join-Path $target 'PetStableProbe.toc') -Raw) -notmatch '(?m)^## X-FP-Commit: \S') { throw 'The deployed TOC must have ## X-FP-Commit.' }
+        $commit = git -C $repoRoot rev-parse --short HEAD
+        if ((Get-Content -LiteralPath (Join-Path $target 'PetStableProbe.toc') -Raw) -notmatch "(?m)^## X-FP-Commit: $commit") { throw "The deployed TOC must have this repo's commit in ## X-FP-Commit." }
         if (-not (Test-Path -LiteralPath (Join-Path $addons 'ForeverProbe\ForeverProbe.toc'))) { throw 'The host must be deployed with the module.' }
         Write-Host 'PASS: the real ForeverProbe deploys itself and the whole module'
     } else {
@@ -97,6 +102,97 @@ assert(#entries==808)
     & $Lua $catalogCheck $player
     if ($LASTEXITCODE -ne 0) { throw 'Deployed catalog failed to load and validate.' }
     Write-Host 'PASS: player addon deployment includes embedded media and excludes probes'
+
+    # Which LibGlass is embedded (#77): embed-libglass.ps1 records it, deploy-addon.ps1 says it. Run
+    # in a copy of this repo's deploy files, with a fake LibGlass checkout, so the developer's Libs\
+    # is never touched. Choosing the pin (Use-LibAt.ps1) is outside this test.
+    $repo = Join-Path $testRoot 'repo'
+    $fake = Join-Path $testRoot 'FakeGlass'
+    New-Item -ItemType Directory -Path (Join-Path $repo 'Tools'),(Join-Path $fake 'Tools') | Out-Null
+    Copy-Item -Path (Join-Path $repoRoot 'Tools\*.ps1') -Destination (Join-Path $repo 'Tools')
+    Copy-Item -Path (Join-Path $repoRoot '*.lua'),(Join-Path $repoRoot 'PetStable.toc') -Destination $repo
+    $record = Join-Path $repo 'Libs\LibGlass-1.0.source.json'
+    $library = Join-Path $repo 'Libs\LibGlass-1.0'
+    function Set-Pin([string]$Pin) {
+        # Another external first, with another pin: only LibGlass's counts.
+        Set-Content -LiteralPath (Join-Path $repo '.pkgmeta') -Value "externals:`n  Libs/Other-1.0:`n    url: https://example.invalid/Other`n    tag: r1`n  Libs/LibGlass-1.0:`n    url: https://example.invalid/LibGlass`n    $Pin`nignore:`n  - Tools"
+    }
+    function Invoke-FakeGit { git -C $fake -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false -c tag.gpgsign=false -c core.autocrlf=false @args 2>&1 | Out-Null; if ($LASTEXITCODE -ne 0) { throw "git $args failed in the fake LibGlass" } }
+    function Invoke-Embed { $out = (& pwsh -NoProfile -File (Join-Path $repo 'Tools\embed-libglass.ps1') -LibGlass $fake *>&1 | Out-String) -replace '\s+', ' '; @{ Code = $LASTEXITCODE; Text = $out } }
+    # One deploy: it always succeeds, its library is the embedded one with nothing beside it, and it
+    # says $expected, with a warning or without one.
+    function Assert-Source([string]$case, [bool]$warns, [string]$expected) {
+        $folder = Join-Path $testRoot ('source-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $folder | Out-Null
+        $out = (& pwsh -NoProfile -File (Join-Path $repo 'Tools\deploy-addon.ps1') -AddOnsPath $folder -Lua $Lua *>&1 | Out-String) -replace '\s+', ' '
+        if ($LASTEXITCODE -ne 0) { throw "${case}: the deploy must not be refused: $out" }
+        if ($out.Contains('WARNING') -ne $warns) { throw "${case}: $(if ($warns) { 'a warning is missing' } else { 'no warning expected' }): $out" }
+        if (-not $out.Contains($expected)) { throw "${case}: the deploy must say '$expected': $out" }
+        $deployed = Join-Path $folder 'PetStable\Libs'
+        if ((@(Get-ChildItem -LiteralPath $deployed).Name -join ',') -ne 'LibGlass-1.0') { throw "${case}: only the library's folder is deployed." }
+        if ((Get-Content -Raw (Join-Path $deployed 'LibGlass-1.0\LibGlass.lua')) -ne (Get-Content -Raw (Join-Path $library 'LibGlass.lua'))) { throw "${case}: the embedded library must be the one deployed." }
+    }
+    Set-Content -LiteralPath (Join-Path $fake 'Tools\deploy.ps1') -Value @"
+param(`$Addon, `$AddOnsPath)
+`$to = Join-Path `$AddOnsPath "`$Addon\Libs\LibGlass-1.0"
+New-Item -ItemType Directory -Path `$to | Out-Null
+Copy-Item -Path (Join-Path (Split-Path -Parent `$PSScriptRoot) 'LibGlass*') -Destination `$to
+if (Test-Path -LiteralPath '$testRoot\refuse') { exit 1 }
+"@
+    Set-Content -LiteralPath (Join-Path $fake 'LibGlass-1.0.xml') -Value '<Ui/>'
+    Set-Content -LiteralPath (Join-Path $fake 'LibGlass.lua') -Value '-- r1'
+    Invoke-FakeGit init --quiet
+    Invoke-FakeGit add .
+    Invoke-FakeGit commit --quiet -m r1
+    Invoke-FakeGit tag r1
+    $r1 = (git -C $fake rev-parse HEAD).Trim()
+    # The pin, by tag and by commit, however the checkout was chosen.
+    Set-Pin 'tag: r1'
+    $embed = Invoke-Embed
+    if ($embed.Code -ne 0) { throw "The embed failed: $($embed.Text)" }
+    if ($embed.Text.Contains('WARNING') -or -not $embed.Text.Contains("LibGlass $($r1.Substring(0, 7)) (r1), the .pkgmeta pin (r1)")) { throw "The embed must say it is the pin: $($embed.Text)" }
+    Assert-Source 'the pin by tag' $false "LibGlass $($r1.Substring(0, 7)) (r1), the .pkgmeta pin (r1)"
+    Set-Pin "commit: $r1"
+    Assert-Source 'the pin by commit' $false "LibGlass $($r1.Substring(0, 7)) (r1), the .pkgmeta pin ($r1)"
+    # The pin moved after the embed.
+    Set-Pin 'tag: r2'
+    Assert-Source 'an embed from before a pin bump' $true "LibGlass $($r1.Substring(0, 7)) (r1) isn't the .pkgmeta pin (r2)"
+    Set-Pin "commit: $('0' * 40)"
+    Assert-Source 'another commit pinned' $true "isn't the .pkgmeta pin"
+    # The pinned commit with local edits, then a later commit.
+    Set-Pin 'tag: r1'
+    Set-Content -LiteralPath (Join-Path $fake 'LibGlass.lua') -Value '-- local work'
+    $embed = Invoke-Embed
+    if ($embed.Code -ne 0 -or -not $embed.Text.Contains('WARNING')) { throw "The embed must warn about local edits, and go on: $($embed.Text)" }
+    Assert-Source 'local edits' $true "LibGlass $($r1.Substring(0, 7)) (r1) with uncommitted changes isn't the .pkgmeta pin (r1)"
+    Invoke-FakeGit commit --quiet -a -m work
+    $work = (git -C $fake rev-parse HEAD).Trim()
+    if ((Invoke-Embed).Code -ne 0) { throw 'An embed off the pin must succeed.' }
+    Assert-Source 'another commit' $true "LibGlass $($work.Substring(0, 7)) isn't the .pkgmeta pin (r1)"
+    # An embed the library's deploy fails, some files staged, leaves the last one and its record.
+    Set-Content -LiteralPath (Join-Path $testRoot 'refuse') -Value ''
+    if ((Invoke-Embed).Code -eq 0) { throw 'A refused embed must fail.' }
+    Assert-Source 'a refused embed' $true "LibGlass $($work.Substring(0, 7)) isn't the .pkgmeta pin (r1)"
+    Remove-Item -LiteralPath (Join-Path $testRoot 'refuse')
+    # A library changed since its embed, one with no record, and one whose embed stopped halfway.
+    Invoke-FakeGit checkout --quiet r1
+    if ((Invoke-Embed).Code -ne 0) { throw 'Embedding the pin again must succeed.' }
+    Assert-Source 'the pin again' $false 'the .pkgmeta pin (r1)'
+    Add-Content -LiteralPath (Join-Path $library 'LibGlass.lua') -Value '-- by hand'
+    Assert-Source 'a library changed by hand' $true 'its files changed since the embed'
+    if ((Invoke-Embed).Code -ne 0 -or -not (Test-Path -LiteralPath $record)) { throw 'An embed must leave its record.' }
+    $open = [IO.File]::Open((Join-Path $library 'LibGlass.lua'), 'Open', 'Read', 'None')
+    try { $embed = Invoke-Embed } finally { $open.Dispose() }
+    if ($embed.Code -eq 0) { throw 'An embed that cannot replace the library must fail.' }
+    if (Test-Path -LiteralPath $record) { throw 'An embed that stopped halfway must leave no record.' }
+    if ((Invoke-Embed).Code -ne 0) { throw 'An embed after a failed one must succeed.' }
+    Remove-Item -LiteralPath $record
+    Assert-Source 'no record' $true 'no record of its embed'
+    # A copy that isn't a git checkout of its own: the commit of the repo around it isn't its commit.
+    Rename-Item -LiteralPath (Join-Path $fake '.git') -NewName 'not-git'
+    if ((Invoke-Embed).Code -ne 0) { throw 'Embedding a plain folder must succeed.' }
+    Assert-Source 'not a git checkout' $true 'LibGlass at no known commit'
+    Write-Host 'PASS: the embedded LibGlass is recorded, said on every deploy, and warned about when it is not the pin'
 } finally {
     $env:FOREVERPROBE = $previousHost
     if (Test-Path -LiteralPath $testRoot) {
