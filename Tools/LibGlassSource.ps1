@@ -37,7 +37,8 @@ function Get-CheckoutState([string]$Dir) {
         $commit = git -C $Dir rev-parse --verify --quiet HEAD 2>$null
         if ($LASTEXITCODE -eq 0) {
             $state.commit = "$commit"
-            $state.tags = @(git -C $Dir tag --points-at HEAD)
+            # for-each-ref, not git tag: one name per line, whatever column.tag says.
+            $state.tags = @(git -C $Dir for-each-ref --points-at HEAD '--format=%(refname:strip=2)' refs/tags)
             $state.dirty = [bool](git -C $Dir status --porcelain)
         }
     }

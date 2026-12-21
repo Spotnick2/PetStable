@@ -28,6 +28,9 @@ if (-not (Test-Path -LiteralPath $hostDeploy -PathType Leaf)) { throw "ForeverPr
 if (-not (Get-Command -Name $hostDeploy).Parameters.ContainsKey('Module')) {
     throw "ForeverProbe at $hostRoot has no deploy.ps1 -Module (ForeverProbe#47): update that checkout."
 }
+# Without luac.exe, ForeverProbe skips the syntax check and deploys anyway. This repo requires it.
+$luac = Join-Path (Split-Path -Parent $Lua) 'luac.exe'
+if (-not (Test-Path -LiteralPath $luac -PathType Leaf)) { throw "luac.exe not found at ${luac}: the probe's syntax can't be checked, so nothing was deployed." }
 & pwsh -NoProfile -File $hostDeploy -AddOnsPath $AddOnsPath -Lua $Lua -Module (Join-Path $repoRoot 'Tools\PetStableProbe')
 if ($LASTEXITCODE -ne 0) { throw "ForeverProbe's deploy refused or failed (above); PetStableProbe was not deployed." }
 Write-Host 'In game: /reload, then /fp steps ps discover for creature observations.'
